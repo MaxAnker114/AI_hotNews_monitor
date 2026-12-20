@@ -15,13 +15,14 @@ const MAX_AGE_DAYS = 60;
 const USER_AGENT = "ai-hotnews-detect/1.0";
 
 export async function fetchBySources(query: string, sources: SourceType[]): Promise<CandidateItem[]> {
-  const tasks = sources.map(async (source) => {
+  const tasks = [...new Set(sources)].map(async (source) => {
     if (source === "hackernews") return searchHackerNews(query);
     if (source === "reddit") return searchReddit(query);
     if (source === "github") return searchGithub(query);
     if (source === "google") return searchGoogleNews(query);
     if (source === "bing") return searchBingNews(query);
-    return searchTwitter(query);
+    if (source === "twitter") return searchTwitter(query);
+    return [];
   });
 
   const settled = await Promise.allSettled(tasks);
@@ -204,14 +205,19 @@ async function searchBingNews(query: string): Promise<CandidateItem[]> {
 }
 
 async function searchTwitter(query: string): Promise<CandidateItem[]> {
-  const apiKey = process.env.TWITTERAPI_KEY;
-  if (!apiKey) {
-    return [];
-  }
+  const origin = process.env.X_SEARCH_ORIGIN?.trim();
+  const key = process.env.X_SEARCH_KEY?.trim();
+  const apiKey = origin || key ? key : process.env.TWITTERAPI_KEY;
+  if (!apiKey || (key && !origin)) return [];
 
   try {
-    const endpoint = `https://api.twitterapi.io/twitter/tweet/advanced_search?queryType=Latest&query=${encodeURIComponent(query)}`;
+    const base = new URL(origin || "https://api.twitterapi.io");
+    if (base.protocol !== "https:" || base.username || base.password ||
+        base.pathname !== "/" || base.search || base.hash) return [];
+
+    const endpoint = `${base.origin}/twitter/tweet/advanced_search?queryType=Latest&query=${encodeURIComponent(query)}`;
     const response = await fetch(endpoint, {
+      redirect: "error",
       headers: {
         "X-API-Key": apiKey,
         "User-Agent": USER_AGENT,
